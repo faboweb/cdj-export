@@ -21,6 +21,9 @@ pub const KEYS: u32 = 5;
 pub const COLORS: u32 = 6;
 pub const PLAYLIST_TREE: u32 = 7;
 pub const PLAYLIST_ENTRIES: u32 = 8;
+pub const HISTORY_PLAYLISTS: u32 = 11;
+pub const HISTORY_ENTRIES: u32 = 12;
+pub const ARTWORK: u32 = 13;
 pub const COLUMNS: u32 = 16;
 const NUM_TABLES: u32 = 20;
 
@@ -33,6 +36,8 @@ pub struct Track {
     pub genre_id: u32,
     pub label_id: u32,
     pub key_id: u32,
+    /// Row of the artwork table, 0 = none.
+    pub artwork_id: u32,
     /// 1–8 (pink … purple), 0 = none.
     pub color_id: u8,
     /// 0–5 stars.
@@ -85,6 +90,8 @@ pub struct Export {
     pub genres: Vec<(u32, String)>,
     pub labels: Vec<(u32, String)>,
     pub keys: Vec<(u32, String)>,
+    /// (id, "/PIONEER/Artwork/…/a1.jpg")
+    pub artwork: Vec<(u32, String)>,
     pub nodes: Vec<Node>,
     /// (playlist id, track ids in order)
     pub entries: Vec<(u32, Vec<u32>)>,
@@ -149,6 +156,7 @@ fn track_row(t: &Track) -> Vec<u8> {
     // Unknowns, as Rekordbox writes them.
     put16(&mut r, 0x18, 0xFA80);
     put16(&mut r, 0x1A, 0x05E7);
+    put32(&mut r, 0x1C, t.artwork_id);
     put32(&mut r, 0x20, t.key_id);
     put32(&mut r, 0x28, t.label_id);
     put32(&mut r, 0x30, t.bitrate);
@@ -400,6 +408,7 @@ fn rows_for(e: &Export, table: u32) -> Vec<Vec<u8>> {
         ALBUMS => e.albums.iter().map(album_row).collect(),
         LABELS => e.labels.iter().map(|(i, n)| id_name_row(*i, n)).collect(),
         KEYS => e.keys.iter().map(|(i, n)| key_row(*i, n)).collect(),
+        ARTWORK => e.artwork.iter().map(|(i, n)| id_name_row(*i, n)).collect(),
         COLORS => COLOR_NAMES.iter().enumerate().map(|(i, n)| color_row(i as u8 + 1, n)).collect(),
         PLAYLIST_TREE => e.nodes.iter().map(node_row).collect(),
         PLAYLIST_ENTRIES => e
@@ -416,10 +425,14 @@ fn rows_for(e: &Export, table: u32) -> Vec<Vec<u8>> {
 
 /// The whole file.
 pub fn write(e: &Export) -> Result<Vec<u8>, String> {
+    write_rows(|table| rows_for(e, table))
+}
+
+fn write_rows(rows: impl Fn(u32) -> Vec<Vec<u8>>) -> Result<Vec<u8>, String> {
     let mut pages: Vec<Vec<u8>> = vec![vec![0u8; PAGE]];
     let mut pointers = vec![];
     for table in 0..NUM_TABLES {
-        let packed = pack(table, &rows_for(e, table))?;
+        let packed = pack(table, &rows(table))?;
         let index = pages.len() as u32;
         let first_data = (!packed.is_empty()).then_some(index + 1);
         let candidate = index + 1 + packed.len() as u32;
@@ -448,6 +461,175 @@ pub fn write(e: &Export) -> Result<Vec<u8>, String> {
         put32(h, o + 12, *last);
     }
     Ok(pages.concat())
+}
+
+fn u16_at(b: &[u8], o: usize) -> Option<usize> {
+    Some(u16::from_le_bytes(b.get(o..o + 2)?.try_into().ok()?) as usize)
+}
+fn u32_at(b: &[u8], o: usize) -> Option<u32> {
+    Some(u32::from_le_bytes(b.get(o..o + 4)?.try_into().ok()?))
+}
+
+/// A DeviceSQL string at `pos`.
+fn string_at(b: &[u8], pos: usize) -> Option<String> {
+    let kind = *b.get(pos)?;
+    if kind & 1 == 1 {
+        let len = (kind >> 1) as usize;
+        return Some(String::from_utf8_lossy(b.get(pos + 1..pos + len)?).into());
+    }
+    let len = u16_at(b, pos + 1)?;
+    let body = b.get(pos + 4..pos + len.max(4))?;
+    Some(match kind {
+        0x90 => String::from_utf16_lossy(&body.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect::<Vec<_>>()),
+        _ => String::from_utf8_lossy(body).into(),
+    })
+}
+
+/// Absolute offsets of the present rows of one table, following its page
+/// chain as players do. Deleted rows (clear bits) are skipped.
+fn table_rows(b: &[u8], table: u32) -> Result<Vec<usize>, String> {
+    let n = u32_at(b, 8).ok_or("not an export.pdb")? as usize;
+    let Some(i) = (0..n).find(|i| u32_at(b, 0x1C + i * 16) == Some(table)) else { return Ok(vec![]) };
+    let first = u32_at(b, 0x1C + i * 16 + 8).ok_or("truncated header")?;
+    let last = u32_at(b, 0x1C + i * 16 + 12).ok_or("truncated header")?;
+    let mut out = vec![];
+    let (mut page, mut seen) = (first, 0usize);
+    loop {
+        let base = page as usize * PAGE;
+        if base + PAGE > b.len() || seen > b.len() / PAGE {
+            return Err(format!("table {table}: broken page chain"));
+        }
+        seen += 1;
+        if b[base + 0x1B] & 0x40 == 0 {
+            let packed = b[base + 0x18] as usize | (b[base + 0x19] as usize) << 8 | (b[base + 0x1A] as usize) << 16;
+            let small = packed & 0x1FFF;
+            let large = u16_at(b, base + 0x22).unwrap_or(0);
+            // Row offsets allocated: num_rows_large when it is in use.
+            let nrows = if large > small && large != 0x1FFF { large } else { small };
+            for g in 0..nrows.div_ceil(16) {
+                let gb = base + PAGE - g * 0x24;
+                let present = u16_at(b, gb - 4).unwrap_or(0);
+                for i in 0..16.min(nrows - g * 16) {
+                    if present >> i & 1 == 1 {
+                        out.push(base + HEAP + u16_at(b, gb - 6 - 2 * i).unwrap_or(0));
+                    }
+                }
+            }
+        }
+        if page == last {
+            break;
+        }
+        page = u32_at(b, base + 0x0C).ok_or("truncated page")?;
+    }
+    Ok(out)
+}
+
+/// Read an `export.pdb`, one rekordbox made or one [`write`] made: tracks,
+/// the names they refer to, artwork paths, the playlist tree and entries.
+/// Fields this crate doesn't model (remixer, composer, history, …) are
+/// left out, so `write(&read(b)?)` keeps what players browse by.
+pub fn read(b: &[u8]) -> Result<Export, String> {
+    if b.len() < PAGE || !b.len().is_multiple_of(PAGE) || u32_at(b, 4) != Some(PAGE as u32) {
+        return Err("not an export.pdb".into());
+    }
+    let s = |pos: usize| string_at(b, pos).unwrap_or_default();
+    let u32f = |pos: usize| u32_at(b, pos).unwrap_or(0);
+    let u16f = |pos: usize| u16_at(b, pos).unwrap_or(0) as u16;
+    let id_name = |t: u32| -> Result<Vec<(u32, String)>, String> { Ok(table_rows(b, t)?.into_iter().map(|r| (u32f(r), s(r + 4))).collect()) };
+    let mut e = Export { genres: id_name(GENRES)?, labels: id_name(LABELS)?, artwork: id_name(ARTWORK)?, ..Default::default() };
+    for r in table_rows(b, TRACKS)? {
+        let ts = |i: usize| s(r + u16_at(b, r + 0x5E + i * 2).unwrap_or(0));
+        e.tracks.push(Track {
+            id: u32f(r + 0x48),
+            title: ts(17),
+            artist_id: u32f(r + 0x44),
+            album_id: u32f(r + 0x40),
+            genre_id: u32f(r + 0x3C),
+            label_id: u32f(r + 0x28),
+            key_id: u32f(r + 0x20),
+            artwork_id: u32f(r + 0x1C),
+            color_id: b.get(r + 0x58).copied().unwrap_or(0),
+            rating: b.get(r + 0x59).copied().unwrap_or(0),
+            bpm_x100: u32f(r + 0x38),
+            duration_sec: u16f(r + 0x54),
+            bitrate: u32f(r + 0x30),
+            sample_rate: u32f(r + 0x08),
+            sample_depth: u16f(r + 0x52),
+            file_size: u32f(r + 0x10),
+            file_type: u16f(r + 0x5A),
+            year: u16f(r + 0x50),
+            play_count: u16f(r + 0x4E),
+            comment: ts(16),
+            date_added: ts(10),
+            release_date: ts(11),
+            file_path: ts(20),
+            file_name: ts(19),
+            analyze_path: ts(14),
+            analyze_date: ts(15),
+        });
+    }
+    for r in table_rows(b, ARTISTS)? {
+        // Subtype 0x64 keeps the name offset in a u16 at 0x0A, 0x60 in a byte at 0x09.
+        let ofs = if u16f(r) == 0x64 { u16_at(b, r + 0x0A).unwrap_or(0) } else { b.get(r + 9).copied().unwrap_or(0) as usize };
+        e.artists.push((u32f(r + 4), s(r + ofs)));
+    }
+    for r in table_rows(b, ALBUMS)? {
+        let ofs = if u16f(r) == 0x84 { u16_at(b, r + 0x16).unwrap_or(0) } else { b.get(r + 21).copied().unwrap_or(0) as usize };
+        e.albums.push(Album { id: u32f(r + 12), name: s(r + ofs), artist_id: u32f(r + 8) });
+    }
+    e.keys = table_rows(b, KEYS)?.into_iter().map(|r| (u32f(r), s(r + 8))).collect();
+    for r in table_rows(b, PLAYLIST_TREE)? {
+        e.nodes.push(Node { parent_id: u32f(r), sort_order: u32f(r + 8), id: u32f(r + 12), is_folder: u32f(r + 16) != 0, name: s(r + 20) });
+    }
+    let mut entries: std::collections::BTreeMap<u32, Vec<(u32, u32)>> = Default::default();
+    for r in table_rows(b, PLAYLIST_ENTRIES)? {
+        entries.entry(u32f(r + 8)).or_default().push((u32f(r), u32f(r + 4)));
+    }
+    e.entries = entries
+        .into_iter()
+        .map(|(pl, mut v)| {
+            v.sort_unstable();
+            (pl, v.into_iter().map(|(_, t)| t).collect())
+        })
+        .collect();
+    Ok(e)
+}
+
+/// A history playlist a player wrote on the stick: the tracks played in
+/// one session, in play order.
+#[derive(Debug, Clone)]
+pub struct History {
+    pub id: u32,
+    /// As the player named it ("HISTORY 001", …).
+    pub name: String,
+    pub track_ids: Vec<u32>,
+}
+
+/// The play history CDJs and XDJs record on the stick (the history playlist
+/// and entry tables rekordbox imports from), oldest playlist first. Empty
+/// when nothing was played since the export was written.
+pub fn read_history(b: &[u8]) -> Result<Vec<History>, String> {
+    if b.len() < PAGE || !b.len().is_multiple_of(PAGE) || u32_at(b, 4) != Some(PAGE as u32) {
+        return Err("not an export.pdb".into());
+    }
+    let u32f = |pos: usize| u32_at(b, pos).unwrap_or(0);
+    let mut out: Vec<History> = table_rows(b, HISTORY_PLAYLISTS)?
+        .into_iter()
+        .map(|r| History { id: u32f(r), name: string_at(b, r + 4).unwrap_or_default(), track_ids: vec![] })
+        .collect();
+    out.sort_by_key(|h| h.id);
+    // Rows: track id, playlist id, position.
+    let mut entries: std::collections::BTreeMap<u32, Vec<(u32, u32)>> = Default::default();
+    for r in table_rows(b, HISTORY_ENTRIES)? {
+        entries.entry(u32f(r + 4)).or_default().push((u32f(r + 8), u32f(r)));
+    }
+    for h in &mut out {
+        if let Some(mut v) = entries.remove(&h.id) {
+            v.sort_unstable();
+            h.track_ids = v.into_iter().map(|(_, t)| t).collect();
+        }
+    }
+    Ok(out)
 }
 
 #[cfg(test)]
@@ -617,6 +799,57 @@ mod tests {
         assert_eq!(read::rows(&b, COLUMNS).len(), 27);
         assert_eq!(read::rows(&b, 17).len(), 22);
         assert_eq!(read::rows(&b, 19).len(), 0, "empty history");
+    }
+
+    #[test]
+    fn reads_back_what_it_writes() {
+        let mut e = sample(300);
+        e.artwork.push((7, "/PIONEER/Artwork/00001/a7.jpg".into()));
+        e.tracks[2].artwork_id = 7;
+        e.tracks[2].comment = "Ünïcode comment".into();
+        let r = super::read(&write(&e).unwrap()).unwrap();
+        assert_eq!(r.tracks.len(), 300);
+        let t = &r.tracks[2];
+        assert_eq!((t.id, t.artwork_id, t.bpm_x100, t.duration_sec, t.file_type), (3, 7, 12400, 300, 1));
+        assert_eq!((t.file_path.as_str(), t.analyze_path.as_str(), t.comment.as_str()), ("/Contents/A/LP/3.mp3", "/PIONEER/USBANLZ/P000/00000003/ANLZ0000.DAT", "Ünïcode comment"));
+        assert_eq!(r.artists, e.artists);
+        assert_eq!(r.albums.len(), 1);
+        assert_eq!((r.albums[0].name.as_str(), r.albums[0].artist_id), ("LP", 1));
+        assert_eq!((r.genres.clone(), r.keys.clone(), r.artwork.clone()), (e.genres.clone(), e.keys.clone(), e.artwork.clone()));
+        assert_eq!(r.nodes.len(), 2);
+        assert!(r.nodes[0].is_folder && r.nodes[1].name == "Warm up" && r.nodes[1].parent_id == 1);
+        assert_eq!(r.entries, e.entries, "playlist order kept");
+        // And again: a read export writes the same bytes.
+        assert_eq!(write(&r).unwrap(), write(&super::read(&write(&r).unwrap()).unwrap()).unwrap());
+        assert!(super::read(&[0u8; 100]).is_err());
+    }
+
+    #[test]
+    fn reads_the_history_players_record() {
+        let e = sample(5);
+        let b = super::write_rows(|t| match t {
+            super::HISTORY_PLAYLISTS => [(2u32, "HISTORY 002"), (1, "HISTORY 001")]
+                .iter()
+                .map(|(id, n)| {
+                    let mut r = id.to_le_bytes().to_vec();
+                    r.extend(dstr(n));
+                    r
+                })
+                .collect(),
+            // track, playlist, position: out of order on purpose.
+            super::HISTORY_ENTRIES => [(4u32, 1u32, 2u32), (2, 1, 1), (5, 2, 1), (3, 1, 3)]
+                .iter()
+                .map(|(t, p, i)| [t.to_le_bytes(), p.to_le_bytes(), i.to_le_bytes()].concat())
+                .collect(),
+            t => super::rows_for(&e, t),
+        })
+        .unwrap();
+        let h = super::read_history(&b).unwrap();
+        assert_eq!(h.iter().map(|h| (h.id, h.name.as_str(), h.track_ids.clone())).collect::<Vec<_>>(), vec![
+            (1, "HISTORY 001", vec![2, 4, 3]),
+            (2, "HISTORY 002", vec![5]),
+        ]);
+        assert!(super::read_history(&write(&e).unwrap()).unwrap().is_empty());
     }
 
     #[test]

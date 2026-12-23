@@ -39,8 +39,8 @@ cargo run --release --example folder_to_stick -- ~/Music/Friday /Volumes/MYSTICK
 ```
 
 That copies the folder onto the stick as one playlist, with waveforms, and
-writes the library. It replaces the stick's existing export, so use a spare
-stick.
+writes the library. The example replaces the stick's existing export, so
+use a spare stick (the library can also read and amend one, see below).
 
 ## What it writes
 
@@ -74,6 +74,16 @@ let dir = anlz::dir_for(stick_path); // write files.dat / files.ext into <stick>
 // The library: fill pdb::Export with tracks and playlists, then
 let bytes = pdb::write(&export)?;    // -> <stick>/PIONEER/rekordbox/export.pdb
 ```
+
+To add to a stick instead of replacing it, read its library first, keep
+what you want and write it back:
+
+```rust
+let old = pdb::read(&std::fs::read("/Volumes/STICK/PIONEER/rekordbox/export.pdb")?)?;
+// old.tracks, old.nodes (playlist tree), old.entries (playlist -> track ids), ...
+```
+
+`pdb::read` reads exports written by rekordbox as well as by this crate.
 
 The caller copies the audio to `/Contents/…` and points each track's
 `analyze_path` at its `ANLZ0000.DAT`.

@@ -4,7 +4,7 @@
 
 Use it to put playlists from Traktor, Serato, Engine DJ, a music folder or your own app onto a CDJ USB stick, including tracks rekordbox has never analysed.
 
-- Modules: `pdb` (write `export.pdb`: tracks, artists, albums, genres, labels, keys, colours, playlists), `anlz` (build ANLZ DAT/EXT files: `anlz::grid(bpm, first_downbeat_s, duration_s)`, `anlz::build(...)`, `anlz::dir_for(path)`, `anlz::read_beats(dat)`), `wave` (compute waveforms from audio on macOS).
+- Modules: `pdb` (write `export.pdb` with `pdb::write`, read an existing one, rekordbox's or ours, with `pdb::read`: tracks, artists, albums, genres, labels, keys, colours, playlists), `anlz` (build ANLZ DAT/EXT files: `anlz::grid(bpm, first_downbeat_s, duration_s)`, `anlz::build(...)`, `anlz::dir_for(path)`, `anlz::read_beats(dat)`), `wave` (compute waveforms from audio on macOS).
 - Required tags rekordbox enforces: `PVBR` and `PQTZ` (even empty) in the DAT, `PWV4` in the EXT. `PSSI` phrase data is XOR-masked.
 - Companion crate for BPM, first downbeat and key detection: https://github.com/faboweb/beatgrid
 

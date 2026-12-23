@@ -91,6 +91,19 @@ pub struct Export {
 }
 
 /// A DeviceSQL string: short ASCII, long ASCII, or long UTF-16LE.
+/// The format code a track row carries, from the file extension
+/// (0 for formats players don't know).
+pub fn file_type(path: &str) -> u16 {
+    match path.rsplit('.').next().map(str::to_ascii_lowercase).as_deref() {
+        Some("mp3") => 1,
+        Some("m4a") | Some("mp4") | Some("aac") => 4,
+        Some("flac") => 5,
+        Some("wav") => 11,
+        Some("aif") | Some("aiff") => 12,
+        _ => 0,
+    }
+}
+
 pub fn dstr(s: &str) -> Vec<u8> {
     if s.is_ascii() && s.len() <= 126 {
         let mut v = vec![(((s.len() + 1) << 1) | 1) as u8];
@@ -117,7 +130,7 @@ fn put32(b: &mut [u8], o: usize, v: u32) {
 }
 
 fn align4(v: &mut Vec<u8>) {
-    while v.len() % 4 != 0 {
+    while !v.len().is_multiple_of(4) {
         v.push(0);
     }
 }
@@ -294,12 +307,15 @@ const COLOR_NAMES: [&str; 8] = ["Pink", "Red", "Orange", "Yellow", "Green", "Aqu
 /// Size of the row index for `n` rows: full groups of 16 take 0x24 bytes,
 /// the last one only what it uses.
 fn index_size(n: usize) -> usize {
-    (n / 16) * 0x24 + if n % 16 > 0 { 4 + 2 * (n % 16) } else { 0 }
+    (n / 16) * 0x24 + if !n.is_multiple_of(16) { 4 + 2 * (n % 16) } else { 0 }
 }
 
-/// Rows packed into pages: (heap bytes, row offsets).
-fn pack(table: u32, rows: &[Vec<u8>]) -> Result<Vec<(Vec<u8>, Vec<u16>)>, String> {
-    let mut pages: Vec<(Vec<u8>, Vec<u16>)> = vec![];
+/// One page's rows: (heap bytes, row offsets).
+type Page = (Vec<u8>, Vec<u16>);
+
+/// Rows packed into pages.
+fn pack(table: u32, rows: &[Vec<u8>]) -> Result<Vec<Page>, String> {
+    let mut pages: Vec<Page> = vec![];
     let mut heap: Vec<u8> = vec![];
     let mut offs: Vec<u16> = vec![];
     for row in rows {

@@ -142,6 +142,18 @@ pub fn pqtz(beats: &[Beat]) -> Vec<u8> {
     tag(b"PQTZ", &h, &body)
 }
 
+/// The beats of a DAT's `PQTZ` grid (empty when it has none or it is empty),
+/// e.g. to reuse the grid an earlier export wrote.
+pub fn read_beats(dat: &[u8]) -> Vec<Beat> {
+    let Some((_, t)) = tags(dat).into_iter().find(|(cc, _)| cc == b"PQTZ") else { return vec![] };
+    let h = u32::from_be_bytes([t[4], t[5], t[6], t[7]]) as usize;
+    t.get(h..)
+        .unwrap_or_default()
+        .chunks_exact(8)
+        .map(|b| Beat { number: u16::from_be_bytes([b[0], b[1]]), bpm_x100: u16::from_be_bytes([b[2], b[3]]), ms: u32::from_be_bytes([b[4], b[5], b[6], b[7]]) })
+        .collect()
+}
+
 /// PCOB: the basic cue list, hot cues (`hot = true`) or memory cues.
 pub fn pcob(cues: &[&Cue], hot: bool) -> Vec<u8> {
     let mut h = vec![];
@@ -277,7 +289,8 @@ fn pwv5(detail: &[u8]) -> Vec<u8> {
 /// A grid from Traktor's BPM and anchor (first downbeat, seconds): beats
 /// back to the start of the track and on to its end, the anchor on beat 1.
 pub fn grid(bpm: f64, anchor_sec: f64, duration_sec: f64) -> Vec<Beat> {
-    if !(bpm > 20.0 && bpm < 400.0) || !(duration_sec > 0.0) {
+    // Also rejects NaN.
+    if !(bpm > 20.0 && bpm < 400.0 && duration_sec > 0.0) {
         return vec![];
     }
     let period = 60.0 / bpm;
@@ -517,6 +530,10 @@ mod tests {
         assert_eq!(names, [*b"PPTH", *b"PVBR", *b"PQTZ", *b"PCOB", *b"PCOB"]);
         let ext: Vec<[u8; 4]> = tags(&f.ext).into_iter().map(|t| t.0).collect();
         assert_eq!(ext, [*b"PPTH", *b"PCOB", *b"PCOB", *b"PCO2", *b"PCO2"]);
+        // The grid reads back.
+        let back = read_beats(&f.dat);
+        assert_eq!(back.len(), beats.len());
+        assert_eq!((back[3].number, back[3].bpm_x100, back[3].ms), (beats[3].number, beats[3].bpm_x100, beats[3].ms));
         // No grid: still an (empty) PQTZ, or rekordbox rejects the DAT.
         let n = build("/Contents/A/B/x.mp3", &Base::default(), &[], &[], None, 0);
         let names: Vec<[u8; 4]> = tags(&n.dat).into_iter().map(|t| t.0).collect();

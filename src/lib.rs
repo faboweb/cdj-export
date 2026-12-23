@@ -1,5 +1,9 @@
 //! Write USB exports that Pioneer CDJ / XDJ players and rekordbox read,
-//! without rekordbox.
+//! without rekordbox: put playlists from Traktor, Serato, Engine DJ, a music
+//! folder or your own app onto a CDJ USB stick, with beat grids, hot cues,
+//! memory cues and waveforms, including tracks rekordbox never analysed.
+//!
+//! See `examples/folder_to_stick.rs` for a complete export of a folder.
 //!
 //! * [`pdb`] builds `PIONEER/rekordbox/export.pdb`, the DeviceSQL library
 //!   (tracks, artists, albums, keys, colours, playlists).

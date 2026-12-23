@@ -1,0 +1,15 @@
+# cdj-export
+
+> Rust library (MIT, zero dependencies) that writes Pioneer DJ / AlphaTheta USB exports without rekordbox: the `PIONEER/rekordbox/export.pdb` DeviceSQL library and the per-track `ANLZ0000.DAT` / `ANLZ0000.EXT` analysis files (beat grid, hot cues, memory cues, loops, waveform previews, colour waveforms). The resulting USB stick works on CDJ / XDJ players and opens in rekordbox 7.
+
+Use it to put playlists from Traktor, Serato, Engine DJ, a music folder or your own app onto a CDJ USB stick, including tracks rekordbox has never analysed.
+
+- Modules: `pdb` (write `export.pdb`: tracks, artists, albums, genres, labels, keys, colours, playlists), `anlz` (build ANLZ DAT/EXT files: `anlz::grid(bpm, first_downbeat_s, duration_s)`, `anlz::build(...)`, `anlz::dir_for(path)`, `anlz::read_beats(dat)`), `wave` (compute waveforms from audio on macOS).
+- Required tags rekordbox enforces: `PVBR` and `PQTZ` (even empty) in the DAT, `PWV4` in the EXT. `PSSI` phrase data is XOR-masked.
+- Companion crate for BPM, first downbeat and key detection: https://github.com/faboweb/beatgrid
+
+## Docs
+
+- [README](https://github.com/faboweb/cdj-export/blob/main/README.md): features, example, format notes, FAQ
+- [Example: folder to USB stick](https://github.com/faboweb/cdj-export/blob/main/examples/folder_to_stick.rs)
+- [Format reference by Deep Symmetry](https://djl-analysis.deepsymmetry.org/)

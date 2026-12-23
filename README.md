@@ -1,11 +1,44 @@
-# cdj-export
+<h1 align="center">cdj-export</h1>
 
-Write USB sticks that Pioneer CDJ / XDJ players and rekordbox read, without
-rekordbox: the `export.pdb` library and the per-track `ANLZ` analysis files
-(beat grid, hot and memory cues, waveforms).
+<p align="center">
+  <b>Write Pioneer CDJ / rekordbox USB sticks without rekordbox.</b><br>
+  The <code>export.pdb</code> library, beat grids, cues and colour waveforms, in pure Rust with no dependencies.
+</p>
 
-Pure Rust, no dependencies. Waveforms are computed from the audio on macOS
-(decoded with the system's `afconvert`).
+<p align="center">
+  <a href="https://github.com/faboweb/cdj-export/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/faboweb/cdj-export/actions/workflows/ci.yml/badge.svg"></a>
+  <a href="LICENSE"><img alt="MIT" src="https://img.shields.io/badge/license-MIT-blue.svg"></a>
+  <img alt="dependencies: 0" src="https://img.shields.io/badge/dependencies-0-brightgreen.svg">
+  <img alt="tested on rekordbox 7" src="https://img.shields.io/badge/tested%20on-rekordbox%207-ff4d6d.svg">
+</p>
+
+<p align="center">
+  <img src="docs/waveform.svg" alt="The colour waveform cdj-export wrote for a track, as rekordbox shows it" width="100%">
+</p>
+
+Your library lives in Traktor, Serato, Engine, a folder or your own app, and
+the club has CDJs. cdj-export writes the stick directly, so the round trip
+through rekordbox isn't needed:
+
+- 🎚️ **Playlists the players can browse:** tracks, artists, albums, keys, colours, ratings and the playlist tree.
+- 📐 **Beat grids** from a BPM and first downbeat, so sync and quantize work.
+- 🎯 **Hot cues and memory cues** with colours, comments and loops.
+- 🌈 **Waveforms:** the preview, the scrolling detail and the colour waveforms, computed from the audio.
+- ♻️ **Keeps rekordbox's analysis** where a track has some, and only swaps in your cues and the stick path.
+
+Pair it with [**beatgrid**](https://github.com/faboweb/beatgrid) to get
+grids for tracks nobody has analysed yet.
+
+## Try it
+
+```sh
+git clone https://github.com/faboweb/cdj-export && cd cdj-export
+cargo run --release --example folder_to_stick -- ~/Music/Friday /Volumes/MYSTICK
+```
+
+That copies the folder onto the stick as one playlist, with waveforms, and
+writes the library. It replaces the stick's existing export, so use a spare
+stick.
 
 ## What it writes
 
@@ -20,7 +53,7 @@ files (grid, waveforms, phrases) and only swaps in the stick path and the
 cues. Everything else is built from scratch from a BPM and first downbeat
 (`anlz::grid`), cues, and waveforms (`wave::compute`).
 
-## Example
+## Use it as a library
 
 ```rust
 use cdj_export::{anlz, pdb, wave};
@@ -68,6 +101,9 @@ preview, grid or cues.
 
 ## Status and limits
 
+Waveforms are computed on macOS (audio decoded with the system's
+`afconvert`). Everything else is plain Rust and runs anywhere.
+
 - Tested on rekordbox 7 (macOS): playlists browse, tracks load with grid,
   cues and waveforms, for both rekordbox-analysed and from-scratch tracks.
   **Not yet tested on CDJ hardware.**
@@ -75,6 +111,48 @@ preview, grid or cues.
   and no `exportLibrary.db` (OneLibrary). rekordbox converts the stick to
   OneLibrary itself when it opens it.
 - FLAC files that rekordbox never analysed get no `PVB2` seek index.
+
+## FAQ
+
+### How do I export Traktor, Serato or Engine DJ playlists to a CDJ USB stick without rekordbox?
+
+Read your playlists and cue points from the other app (for Traktor, its
+`collection.nml`), copy the audio to the stick, then build the analysis
+files with `anlz::build` and the library with `pdb::write`. The
+[`folder_to_stick`](examples/folder_to_stick.rs) example is a complete,
+short version of this for a plain folder.
+
+### Will tracks that rekordbox has never analysed play on CDJs?
+
+Yes. cdj-export builds the analysis files from scratch: a beat grid from a
+BPM and first downbeat, the waveforms from the audio, and your cues. Use
+[beatgrid](https://github.com/faboweb/beatgrid) to detect the BPM and
+downbeat when you don't have them.
+
+### Why does rekordbox show no waveform, grid or cues for my exported track?
+
+rekordbox drops a whole analysis file if one required tag is missing. The
+[format notes](#format-notes) list the ones it insists on: `PVBR` and
+`PQTZ` in the DAT, `PWV4` in the EXT. cdj-export always writes them.
+
+### Does it write the newer `exportLibrary.db` (OneLibrary)?
+
+No, it writes the `export.pdb` that every CDJ and XDJ reads. rekordbox 7
+converts the stick to OneLibrary itself when it opens it.
+
+### Can I use it in a closed-source or commercial app?
+
+Yes. It is MIT-licensed, with no dependencies.
+
+## Related projects
+
+| Project | Language | Licence | What it does |
+|---|---|---|---|
+| **cdj-export** | Rust | MIT | Writes `export.pdb` and ANLZ files, from scratch or from rekordbox's |
+| [crate-digger](https://github.com/Deep-Symmetry/crate-digger) | Java | EPL-2.0 (or MPL/LGPL) | Reads `export.pdb` and ANLZ files; the reference for the formats |
+| [rekordbox-pdb-rs](https://github.com/fragmede/rekordbox-pdb-rs) | Rust | MIT | Reads and writes `export.pdb` (no analysis files) |
+| [rbox](https://github.com/dylanljones/rbox) | Rust, Python/JS bindings | GPL-3.0 | Reads and edits rekordbox's local and export data |
+| [rbxport](https://github.com/chrisle/rbxport) | Rust | see repo | A music library app with USB export and Pro DJ Link |
 
 ## Credits
 

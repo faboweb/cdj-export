@@ -7,13 +7,15 @@
 
 <p align="center">
   <a href="https://github.com/faboweb/cdj-export/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/faboweb/cdj-export/actions/workflows/ci.yml/badge.svg"></a>
+  <a href="https://crates.io/crates/cdj-export"><img alt="crates.io" src="https://img.shields.io/crates/v/cdj-export.svg"></a>
+  <a href="https://docs.rs/cdj-export"><img alt="docs.rs" src="https://img.shields.io/docsrs/cdj-export"></a>
   <a href="LICENSE"><img alt="MIT" src="https://img.shields.io/badge/license-MIT-blue.svg"></a>
   <img alt="dependencies: 0" src="https://img.shields.io/badge/dependencies-0-brightgreen.svg">
   <img alt="tested on rekordbox 7" src="https://img.shields.io/badge/tested%20on-rekordbox%207-ff4d6d.svg">
 </p>
 
 <p align="center">
-  <img src="docs/waveform.svg" alt="The colour waveform cdj-export wrote for a track, as rekordbox shows it" width="100%">
+  <img src="https://raw.githubusercontent.com/faboweb/cdj-export/main/docs/waveform.svg" alt="The colour waveform cdj-export wrote for a track, as rekordbox shows it" width="100%">
 </p>
 
 Your library lives in Traktor, Serato, Engine, a folder or your own app, and

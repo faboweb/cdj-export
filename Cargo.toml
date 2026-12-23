@@ -6,6 +6,7 @@ description = "Write Pioneer CDJ / rekordbox USB exports (export.pdb and ANLZ an
 license = "MIT"
 repository = "https://github.com/faboweb/cdj-export"
 readme = "README.md"
+exclude = [".github/"]
 keywords = ["rekordbox", "cdj", "pioneer", "dj", "usb"]
 categories = ["multimedia::audio", "encoding"]
 

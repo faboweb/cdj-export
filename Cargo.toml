@@ -1,0 +1,12 @@
+[package]
+name = "cdj-export"
+version = "0.1.0"
+edition = "2021"
+description = "Write Pioneer CDJ / rekordbox USB exports (export.pdb and ANLZ analysis files) without rekordbox"
+license = "MIT"
+repository = "https://github.com/faboweb/cdj-export"
+readme = "README.md"
+keywords = ["rekordbox", "cdj", "pioneer", "dj", "usb"]
+categories = ["multimedia::audio", "encoding"]
+
+[dependencies]
